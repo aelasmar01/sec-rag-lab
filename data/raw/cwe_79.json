@@ -1,0 +1,9 @@
+{
+  "title": "CWE-79 Cross-site Scripting (Sample)",
+  "text": "CWE-79 describes improper neutralization of input during web page generation. Typical mitigations include output encoding, strict input validation, and safer framework defaults.",
+  "metadata": {
+    "source": "CWE sample",
+    "document_type": "weakness",
+    "tags": ["cwe", "xss", "mitigation"]
+  }
+}

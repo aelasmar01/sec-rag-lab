@@ -55,6 +55,12 @@ uv run alembic upgrade head
 uv run secrag ingest --input-path data/raw
 ```
 
+Optional filters and dry run:
+
+```powershell
+uv run secrag ingest --input-path data/raw --format md --format json --dry-run --log-format plain
+```
+
 6. Chunk ingested documents:
 
 ```powershell
@@ -92,6 +98,15 @@ data/
 tests/
 docs/
 ```
+
+## Sample corpus
+
+`data/raw` includes reproducible starter files across mixed formats:
+
+- `nist_access_review.md`
+- `owasp_xss_guidance.html`
+- `cwe_79.json`
+- `cwe_79_brief.pdf`
 
 ## Roadmap (condensed)
 

@@ -1,0 +1,111 @@
+﻿# SecRAG Lab
+
+Adaptive retrieval-augmented generation (RAG) platform for security engineering knowledge.
+
+## Vision
+
+SecRAG Lab routes each query to the most appropriate retrieval strategy and makes the tradeoffs observable:
+
+- advanced retrieval pipeline (hybrid + rerank + cited generation)
+- corrective retrieval for weak context
+- graph-driven retrieval for relationship-heavy questions
+- agentic retrieval for multi-step investigations
+
+This repository currently implements the foundation cycle (Issues 001-004): repository bootstrap, schema, ingestion, and chunking.
+
+## Tech stack
+
+- Python 3.11
+- uv
+- FastAPI
+- Streamlit (MVP scaffold)
+- SQLAlchemy + Alembic
+- Postgres + pgvector
+- pytest, ruff, mypy, pre-commit
+
+## Quick start (Windows + Docker)
+
+1. Create and sync environment:
+
+```powershell
+uv sync --all-groups
+```
+
+2. Copy env file:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+3. Start Postgres:
+
+```powershell
+docker compose up -d db
+```
+
+4. Run migrations:
+
+```powershell
+uv run alembic upgrade head
+```
+
+5. Ingest sample data:
+
+```powershell
+uv run secrag ingest --input-path data/raw
+```
+
+6. Chunk ingested documents:
+
+```powershell
+uv run secrag chunk-documents --strategy section-aware
+```
+
+7. Preview chunks:
+
+```powershell
+uv run secrag preview-chunks --source data/raw/nist_access_review.md --limit 5
+```
+
+## Development commands
+
+- lint: `uv run ruff check .`
+- format check: `uv run ruff format --check .`
+- type check: `uv run mypy src apps tests`
+- tests: `uv run pytest`
+
+Optional GNU Make wrappers are available for Linux/macOS users.
+
+## Repository structure
+
+```text
+apps/
+  api/
+  ui/
+src/
+  core/
+  ingestion/
+  db/
+  ...
+data/
+  raw/
+tests/
+docs/
+```
+
+## Roadmap (condensed)
+
+- Issue 001: bootstrap repo and tooling
+- Issue 002: schema + persistence
+- Issue 003: ingestion pipeline
+- Issue 004: chunking + metadata
+- Issue 005+: retrieval, reranking, answer generation, router, graph and agentic pipelines
+
+## Acceptance checklist (Issues 001-004)
+
+- [x] uv-based lint/type/test commands are defined
+- [x] CI checks run on pull requests
+- [x] schema + migrations are included
+- [x] ingestion supports md/html/json/pdf with structured reporting
+- [x] fixed-token and section-aware chunking implemented
+- [x] Streamlit scaffold added

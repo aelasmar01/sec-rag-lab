@@ -1,0 +1,38 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environments
+.venv/
+.env
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# IDE/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime outputs
+logs/
+coverage.xml
+
+# Data outputs (keep raw fixtures)
+data/processed/*
+data/graph/*
+!data/processed/.gitkeep
+!data/graph/.gitkeep
+
+# Streamlit
+.streamlit/

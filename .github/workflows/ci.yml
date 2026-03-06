@@ -1,0 +1,54 @@
+﻿name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - feat/**
+
+jobs:
+  lint-type-test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: secrag
+          POSTGRES_PASSWORD: secrag
+          POSTGRES_DB: secrag
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U secrag -d secrag"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+psycopg://secrag:secrag@localhost:5432/secrag
+      TEST_DATABASE_URL: postgresql+psycopg://secrag:secrag@localhost:5432/secrag
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Sync dependencies
+        run: uv sync --all-groups
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Type check
+        run: uv run mypy src apps tests
+
+      - name: Run migrations
+        run: uv run alembic upgrade head
+
+      - name: Test
+        run: uv run pytest

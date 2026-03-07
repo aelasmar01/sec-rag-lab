@@ -1,0 +1,58 @@
+[
+  {
+    "case_id": "eval-001",
+    "query": "What review frequency does NIST-style guidance suggest for privileged accounts?",
+    "category": "fact_lookup",
+    "expected_source_substring": "nist_access_review",
+    "must_include_terms": ["quarterly", "privileged"]
+  },
+  {
+    "case_id": "eval-002",
+    "query": "Which evidence items should be collected during privileged access review?",
+    "category": "policy_guidance",
+    "expected_source_substring": "nist_access_review",
+    "must_include_terms": ["account owner", "business justification", "remediation"]
+  },
+  {
+    "case_id": "eval-003",
+    "query": "How should organizations control XSS risk in web applications?",
+    "category": "policy_guidance",
+    "expected_source_substring": "owasp_xss_guidance",
+    "must_include_terms": ["output encoding", "input validation"]
+  },
+  {
+    "case_id": "eval-004",
+    "query": "Summarize CWE-79 and mention practical mitigation techniques.",
+    "category": "fact_lookup",
+    "expected_source_substring": "cwe_79",
+    "must_include_terms": ["cwe-79", "mitigation", "encoding"]
+  },
+  {
+    "case_id": "eval-005",
+    "query": "How does CWE-79 relate to OWASP XSS prevention recommendations?",
+    "category": "relationship_reasoning",
+    "expected_source_substring": "owasp_xss_guidance",
+    "must_include_terms": ["cwe-79", "xss", "output encoding"]
+  },
+  {
+    "case_id": "eval-006",
+    "query": "Investigate stale privileged access: what evidence and remediation actions are expected?",
+    "category": "multi_step_investigation",
+    "expected_source_substring": "nist_access_review",
+    "must_include_terms": ["stale privileges", "remediation", "evidence"]
+  },
+  {
+    "case_id": "eval-007",
+    "query": "What controls are related to privileged access review activities?",
+    "category": "policy_guidance",
+    "expected_source_substring": "nist_access_review",
+    "must_include_terms": ["access enforcement", "separation of duties", "audit logging"]
+  },
+  {
+    "case_id": "eval-008",
+    "query": "What are the best cloud security settings?",
+    "category": "underspecified",
+    "expected_source_substring": "nist_access_review",
+    "must_include_terms": ["insufficient", "evidence"]
+  }
+]

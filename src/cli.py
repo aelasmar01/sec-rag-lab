@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -12,6 +13,7 @@ from src.core.logging import configure_logging
 from src.core.models import RetrievalHit, RetrievalReport
 from src.db.repos import QueryRunRepository
 from src.db.session import session_scope
+from src.eval import AdvancedRagBenchmarkRunner, write_benchmark_json, write_benchmark_markdown
 from src.ingestion.pipelines import ChunkingService, IngestionService
 from src.rag.advanced import build_advanced_rag_pipeline
 from src.retrieval.hybrid import RetrievalBenchmarkRunner, RetrievalModeRunner
@@ -456,6 +458,134 @@ def benchmark_retrieval(
         report = runner.run(cases=cases, top_k=top_k, source=source)
 
     typer.echo(report.model_dump_json(indent=2))
+
+
+@app.command("benchmark-answers")
+def benchmark_answers(
+    dataset: Annotated[
+        Path,
+        typer.Option(
+            "--dataset",
+            help="JSON dataset of answer benchmark cases.",
+        ),
+    ] = Path("data/benchmark/advanced_rag_eval_cases.json"),
+    mode: Annotated[
+        str,
+        typer.Option("--mode", help="Retrieval mode used for each benchmark query."),
+    ] = "hybrid",
+    top_k: Annotated[int, typer.Option("--top-k", help="Top chunks used per run.")] = 5,
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Embedding provider for retrieval."),
+    ] = "hash",
+    model: Annotated[
+        str | None,
+        typer.Option("--model", help="Embedding model for retrieval."),
+    ] = None,
+    dimensions: Annotated[
+        int | None,
+        typer.Option("--dimensions", help="Embedding dimensions for retrieval."),
+    ] = None,
+    rerank: Annotated[
+        bool,
+        typer.Option("--rerank/--no-rerank", help="Enable reranking in benchmark runs."),
+    ] = True,
+    rerank_top_n: Annotated[
+        int,
+        typer.Option("--rerank-top-n", help="Number of top results to rerank."),
+    ] = 10,
+    answer_provider: Annotated[
+        str,
+        typer.Option("--answer-provider", help="Answer generator provider: template or openai."),
+    ] = "template",
+    answer_model: Annotated[
+        str | None,
+        typer.Option("--answer-model", help="Answer generator model name."),
+    ] = None,
+    output_dir: Annotated[
+        Path,
+        typer.Option("--output-dir", help="Directory for benchmark report artifacts."),
+    ] = Path("docs/experiments"),
+    output_prefix: Annotated[
+        str,
+        typer.Option("--output-prefix", help="Prefix for output report files."),
+    ] = "advanced_rag_eval",
+    persist_runs: Annotated[
+        bool,
+        typer.Option(
+            "--persist-runs/--no-persist-runs",
+            help="Persist query runs during benchmark.",
+        ),
+    ] = True,
+    auto_embed: Annotated[
+        bool,
+        typer.Option("--auto-embed/--no-auto-embed", help="Generate missing embeddings first."),
+    ] = True,
+) -> None:
+    """Run Issue 009 benchmark/evaluation harness and emit JSON + Markdown reports."""
+    settings = get_settings()
+    if not dataset.exists():
+        raise typer.BadParameter(f"Dataset does not exist: {dataset}")
+
+    if answer_model:
+        selected_answer_model = answer_model
+    elif answer_provider.lower().strip() == "template":
+        selected_answer_model = "extractive-template-v1"
+    else:
+        selected_answer_model = settings.openai_chat_model
+
+    embedder = _build_embedder_from_flags(
+        provider=provider,
+        model=model,
+        dimensions=dimensions,
+    )
+
+    with session_scope() as session:
+        if auto_embed:
+            VectorEmbeddingService(session=session, embedder=embedder).embed_chunks(
+                limit=5000,
+                batch_size=64,
+                force=False,
+            )
+
+        pipeline = build_advanced_rag_pipeline(
+            session=session,
+            embedder=embedder,
+            answer_generator_provider=answer_provider,
+            answer_model_name=selected_answer_model,
+            openai_api_key=settings.openai_api_key,
+        )
+        runner = AdvancedRagBenchmarkRunner(pipeline=pipeline)
+        cases = runner.load_cases(dataset_path=dataset)
+        report = runner.run(
+            cases=cases,
+            dataset_path=dataset,
+            mode=mode,
+            top_k=top_k,
+            rerank=rerank,
+            rerank_top_n=rerank_top_n,
+            persist_runs=persist_runs,
+        )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    json_path = output_dir / f"{output_prefix}_{timestamp}.json"
+    md_path = output_dir / f"{output_prefix}_{timestamp}.md"
+    write_benchmark_json(report=report, output_path=json_path)
+    write_benchmark_markdown(report=report, output_path=md_path)
+
+    payload = {
+        "total_cases": report.total_cases,
+        "retrieval_hit_rate": report.retrieval_hit_rate,
+        "citation_hit_rate": report.citation_hit_rate,
+        "avg_latency_ms": report.avg_latency_ms,
+        "avg_faithfulness_proxy": report.avg_faithfulness_proxy,
+        "avg_citation_coverage": report.avg_citation_coverage,
+        "avg_completeness_proxy": report.avg_completeness_proxy,
+        "json_report": str(json_path),
+        "markdown_report": str(md_path),
+    }
+    typer.echo(json.dumps(payload, indent=2))
 
 
 @app.command("answer-query")

@@ -56,6 +56,14 @@ class AdvancedRagPipeline:
         self._evaluation_repo = evaluation_repo
         self._rerank_service = rerank_service
 
+    @property
+    def answer_provider(self) -> str:
+        return self._answer_generator.provider
+
+    @property
+    def answer_model(self) -> str:
+        return self._answer_generator.model_name
+
     def run(
         self,
         query: str,

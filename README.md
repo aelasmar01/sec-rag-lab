@@ -11,7 +11,7 @@ SecRAG Lab routes each query to the most appropriate retrieval strategy and make
 - graph-driven retrieval for relationship-heavy questions
 - agentic retrieval for multi-step investigations
 
-This repository currently implements the foundation cycle (Issues 001-008): repository bootstrap, schema, ingestion, chunking, vector retrieval, hybrid retrieval, reranking, and the first end-to-end Advanced RAG baseline.
+This repository currently implements the foundation cycle (Issues 001-009): repository bootstrap, schema, ingestion, chunking, vector retrieval, hybrid retrieval, reranking, Advanced RAG baseline, and an evaluation harness.
 
 ## Tech stack
 
@@ -131,6 +131,12 @@ curl -X POST http://127.0.0.1:8000/query ^
 uv run streamlit run apps/ui/streamlit_app.py
 ```
 
+16. Run answer benchmark/eval harness and export JSON + Markdown reports:
+
+```powershell
+uv run secrag benchmark-answers --provider hash --dimensions 3072 --mode hybrid --top-k 4 --rerank --rerank-top-n 4 --answer-provider template --dataset data/benchmark/advanced_rag_eval_cases.json --output-dir docs/experiments
+```
+
 ## Development commands
 
 - lint: `uv run ruff check .`
@@ -174,7 +180,7 @@ docs/
 - Issue 004: chunking + metadata
 - Issue 005+: retrieval, reranking, answer generation, router, graph and agentic pipelines
 
-## Acceptance checklist (Issues 001-008)
+## Acceptance checklist (Issues 001-009)
 
 - [x] uv-based lint/type/test commands are defined
 - [x] CI checks run on pull requests
@@ -192,3 +198,6 @@ docs/
 - [x] Advanced RAG baseline pipeline runs end-to-end (retrieve, rerank, generate, store run)
 - [x] FastAPI `/query` endpoint returns cited answers with retrieval evidence
 - [x] Streamlit baseline query flow renders answer, citations, and retrieval trace
+- [x] benchmark dataset includes labeled query categories for answer evaluation
+- [x] benchmark runner records latency, citation coverage, faithfulness proxy, and completeness proxy
+- [x] benchmark reports can be exported as JSON and Markdown artifacts

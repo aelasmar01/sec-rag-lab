@@ -1,7 +1,8 @@
-﻿from fastapi import FastAPI
+from fastapi import FastAPI
 from src.core.config import get_settings
 
 from apps.api.routers.health import router as health_router
+from apps.api.routers.query import router as query_router
 
 settings = get_settings()
 
@@ -12,6 +13,7 @@ app = FastAPI(
 )
 
 app.include_router(health_router)
+app.include_router(query_router)
 
 
 @app.get("/", tags=["meta"])

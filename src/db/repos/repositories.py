@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.core.models import ChunkRecord, NormalizedDocument, RetrievalHit
 from src.db.models import (
+    AnswerEvaluation,
     Chunk,
     ChunkEmbedding,
     Document,
@@ -50,6 +52,16 @@ class QueryRunRepoStub(Protocol):
         hits: list[RetrievalHit],
     ) -> list[RetrievalResult]: ...
 
+    def update_query_run(
+        self,
+        query_run_id: UUID,
+        status: str | None = None,
+        latency_ms: int | None = None,
+        cost_usd: Decimal | None = None,
+        metadata: dict[str, object] | None = None,
+        merge_metadata: bool = True,
+    ) -> QueryRun: ...
+
 
 class EntityRepoStub(Protocol):
     def upsert_entity(self) -> None:
@@ -57,8 +69,14 @@ class EntityRepoStub(Protocol):
 
 
 class EvaluationRepoStub(Protocol):
-    def write_evaluation(self) -> None:
-        """Placeholder for future evaluation persistence."""
+    def write_evaluation(
+        self,
+        query_run_id: UUID,
+        metric_name: str,
+        metric_value: float,
+        evaluator: str,
+        metric_metadata: dict[str, object] | None = None,
+    ) -> AnswerEvaluation: ...
 
 
 def normalize_source_path(source: str, separator: str = "/") -> str:
@@ -355,6 +373,40 @@ class QueryRunRepository:
             .all()
         )
 
+    def get_by_id(self, query_run_id: UUID) -> QueryRun | None:
+        return self._session.query(QueryRun).filter(QueryRun.id == query_run_id).one_or_none()
+
+    def update_query_run(
+        self,
+        query_run_id: UUID,
+        status: str | None = None,
+        latency_ms: int | None = None,
+        cost_usd: Decimal | None = None,
+        metadata: dict[str, object] | None = None,
+        merge_metadata: bool = True,
+    ) -> QueryRun:
+        row = self.get_by_id(query_run_id)
+        if row is None:
+            raise ValueError(f"QueryRun not found for id={query_run_id}")
+
+        if status is not None:
+            row.status = status
+        if latency_ms is not None:
+            row.latency_ms = latency_ms
+        if cost_usd is not None:
+            row.cost_usd = cost_usd
+
+        if metadata is not None:
+            if merge_metadata:
+                merged_metadata = dict(row.metadata_json)
+                merged_metadata.update(metadata)
+                row.metadata_json = merged_metadata
+            else:
+                row.metadata_json = metadata
+
+        self._session.flush()
+        return row
+
 
 class EntityRepository:
     def __init__(self, session: Session):
@@ -368,5 +420,29 @@ class EvaluationRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def write_evaluation(self) -> None:
-        raise NotImplementedError("Evaluation persistence is planned in a later issue.")
+    def write_evaluation(
+        self,
+        query_run_id: UUID,
+        metric_name: str,
+        metric_value: float,
+        evaluator: str,
+        metric_metadata: dict[str, object] | None = None,
+    ) -> AnswerEvaluation:
+        row = AnswerEvaluation(
+            query_run_id=query_run_id,
+            metric_name=metric_name,
+            metric_value=metric_value,
+            evaluator=evaluator,
+            metric_metadata_json=metric_metadata or {},
+        )
+        self._session.add(row)
+        self._session.flush()
+        return row
+
+    def list_for_query_run(self, query_run_id: UUID) -> list[AnswerEvaluation]:
+        return (
+            self._session.query(AnswerEvaluation)
+            .filter(AnswerEvaluation.query_run_id == query_run_id)
+            .order_by(AnswerEvaluation.created_at.asc())
+            .all()
+        )

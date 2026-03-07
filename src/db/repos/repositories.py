@@ -170,6 +170,23 @@ class ChunkRepository:
         statement = statement.order_by(Chunk.created_at.asc()).limit(limit)
         return list(self._session.scalars(statement).all())
 
+    def list_chunk_documents(
+        self,
+        limit: int,
+        source: str | None = None,
+    ) -> list[tuple[Chunk, Document]]:
+        statement: Select[tuple[Chunk, Document]] = select(Chunk, Document).join(
+            Document,
+            Chunk.document_id == Document.id,
+        )
+
+        if source is not None:
+            statement = statement.filter(Document.source.in_(source_path_variants(source)))
+
+        statement = statement.order_by(Chunk.created_at.asc()).limit(limit)
+        rows = list(self._session.execute(statement).all())
+        return [(chunk, document) for chunk, document in rows]
+
 
 class VectorEmbeddingRepository:
     def __init__(self, session: Session):

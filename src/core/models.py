@@ -78,3 +78,49 @@ class VectorRetrievalReport(BaseModel):
     query: str
     top_k: int
     results: list[VectorRetrievalHit] = Field(default_factory=list)
+
+
+class RetrievalHit(BaseModel):
+    chunk_id: UUID
+    document_id: UUID
+    source: str
+    title: str
+    score: float
+    rank: int
+    retriever: str
+    content_preview: str
+    metadata: dict[str, object]
+
+
+class RetrievalReport(BaseModel):
+    query: str
+    mode: str
+    top_k: int
+    results: list[RetrievalHit] = Field(default_factory=list)
+
+
+class RetrievalBenchmarkCase(BaseModel):
+    case_id: str
+    query: str
+    expected_source_substring: str
+
+
+class RetrievalBenchmarkCaseResult(BaseModel):
+    case_id: str
+    query: str
+    expected_source_substring: str
+    vector_hit: bool
+    hybrid_hit: bool
+    vector_top_sources: list[str]
+    hybrid_top_sources: list[str]
+
+
+class RetrievalBenchmarkReport(BaseModel):
+    top_k: int
+    total_cases: int
+    vector_hits: int
+    hybrid_hits: int
+    vector_recall_at_k: float
+    hybrid_recall_at_k: float
+    hybrid_improved_cases: list[str] = Field(default_factory=list)
+    cases: list[RetrievalBenchmarkCaseResult] = Field(default_factory=list)

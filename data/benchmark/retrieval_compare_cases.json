@@ -1,0 +1,37 @@
+[
+  {
+    "case_id": "case-nist-frequency",
+    "query": "What does NIST recommend for privileged access review frequency?",
+    "expected_source_substring": "nist_access_review"
+  },
+  {
+    "case_id": "case-owasp-xss",
+    "query": "OWASP guidance for XSS output encoding and testing",
+    "expected_source_substring": "owasp_xss_guidance"
+  },
+  {
+    "case_id": "case-cwe79",
+    "query": "Which weakness is CWE-79 and what mitigations are listed?",
+    "expected_source_substring": "cwe_79"
+  },
+  {
+    "case_id": "case-audit-logging",
+    "query": "Where is audit logging mentioned in the security corpus?",
+    "expected_source_substring": "nist_access_review"
+  },
+  {
+    "case_id": "case-detection-testing",
+    "query": "What detection and testing methods are described for cross-site scripting?",
+    "expected_source_substring": "owasp_xss_guidance"
+  },
+  {
+    "case_id": "case-privileged-controls",
+    "query": "Which document discusses privileged account control intent?",
+    "expected_source_substring": "nist_access_review"
+  },
+  {
+    "case_id": "case-hybrid-win-lexical",
+    "query": "baseline testing encode",
+    "expected_source_substring": "owasp_xss_guidance"
+  }
+]

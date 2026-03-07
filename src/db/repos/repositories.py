@@ -8,8 +8,15 @@ from uuid import UUID
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from src.core.models import ChunkRecord, NormalizedDocument
-from src.db.models import Chunk, ChunkEmbedding, Document, EmbeddingMetadata
+from src.core.models import ChunkRecord, NormalizedDocument, RetrievalHit
+from src.db.models import (
+    Chunk,
+    ChunkEmbedding,
+    Document,
+    EmbeddingMetadata,
+    QueryRun,
+    RetrievalResult,
+)
 
 
 class DocumentRepoProtocol(Protocol):
@@ -27,8 +34,21 @@ class ChunkRepoProtocol(Protocol):
 
 
 class QueryRunRepoStub(Protocol):
-    def create_query_run(self) -> None:
-        """Placeholder for future query run persistence."""
+    def create_query_run(
+        self,
+        query_text: str,
+        normalized_query: str | None,
+        selected_strategy: str | None,
+        routing_rationale: str | None,
+        status: str,
+        metadata: dict[str, object] | None,
+    ) -> QueryRun: ...
+
+    def replace_retrieval_results(
+        self,
+        query_run_id: UUID,
+        hits: list[RetrievalHit],
+    ) -> list[RetrievalResult]: ...
 
 
 class EntityRepoStub(Protocol):
@@ -275,8 +295,65 @@ class QueryRunRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def create_query_run(self) -> None:
-        raise NotImplementedError("Query run persistence is planned in a later issue.")
+    def create_query_run(
+        self,
+        query_text: str,
+        normalized_query: str | None = None,
+        selected_strategy: str | None = None,
+        routing_rationale: str | None = None,
+        status: str = "completed",
+        metadata: dict[str, object] | None = None,
+    ) -> QueryRun:
+        row = QueryRun(
+            query_text=query_text,
+            normalized_query=normalized_query,
+            selected_strategy=selected_strategy,
+            routing_rationale=routing_rationale,
+            status=status,
+            metadata_json=metadata or {},
+        )
+        self._session.add(row)
+        self._session.flush()
+        return row
+
+    def replace_retrieval_results(
+        self,
+        query_run_id: UUID,
+        hits: list[RetrievalHit],
+    ) -> list[RetrievalResult]:
+        self._session.query(RetrievalResult).filter(
+            RetrievalResult.query_run_id == query_run_id
+        ).delete()
+
+        rows: list[RetrievalResult] = []
+        for hit in hits:
+            row = RetrievalResult(
+                query_run_id=query_run_id,
+                chunk_id=hit.chunk_id,
+                rank=hit.rank,
+                score=hit.score,
+                retriever=hit.retriever,
+                pre_rerank_rank=hit.pre_rerank_rank
+                if hit.pre_rerank_rank is not None
+                else hit.rank,
+                post_rerank_rank=(
+                    hit.post_rerank_rank if hit.post_rerank_rank is not None else hit.rank
+                ),
+                metadata_json=hit.metadata,
+            )
+            self._session.add(row)
+            rows.append(row)
+
+        self._session.flush()
+        return rows
+
+    def list_retrieval_results(self, query_run_id: UUID) -> list[RetrievalResult]:
+        return (
+            self._session.query(RetrievalResult)
+            .filter(RetrievalResult.query_run_id == query_run_id)
+            .order_by(RetrievalResult.rank.asc())
+            .all()
+        )
 
 
 class EntityRepository:

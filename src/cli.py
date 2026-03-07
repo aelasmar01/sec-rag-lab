@@ -9,11 +9,14 @@ import typer
 
 from src.core.config import get_settings
 from src.core.logging import configure_logging
+from src.core.models import RetrievalHit, RetrievalReport
+from src.db.repos import QueryRunRepository
 from src.db.session import session_scope
 from src.ingestion.pipelines import ChunkingService, IngestionService
 from src.retrieval.hybrid import RetrievalBenchmarkRunner, RetrievalModeRunner
 from src.retrieval.interfaces import Embedder
 from src.retrieval.keyword import KeywordRetriever
+from src.retrieval.rerank import RerankService, build_reranker
 from src.retrieval.vector import VectorEmbeddingService, VectorRetriever, build_embedder
 
 app = typer.Typer(help="SecRAG Lab CLI")
@@ -31,8 +34,7 @@ def _build_embedder_from_flags(
 
     if selected_dimensions != settings.embedding_dimensions:
         raise typer.BadParameter(
-            "Embedding dimension must match schema dimension "
-            f"({settings.embedding_dimensions})."
+            f"Embedding dimension must match schema dimension ({settings.embedding_dimensions})."
         )
 
     return build_embedder(
@@ -41,6 +43,20 @@ def _build_embedder_from_flags(
         model_name=selected_model,
         dimensions=selected_dimensions,
     )
+
+
+def _with_rank_trace(report: RetrievalReport) -> RetrievalReport:
+    traced_hits: list[RetrievalHit] = []
+    for hit in report.results:
+        traced_hits.append(
+            hit.model_copy(
+                update={
+                    "pre_rerank_rank": hit.rank,
+                    "post_rerank_rank": hit.rank,
+                }
+            )
+        )
+    return report.model_copy(update={"results": traced_hits})
 
 
 @app.command("status")
@@ -280,7 +296,39 @@ def retrieve(
         int | None,
         typer.Option("--dimensions", help="Embedding dimensions for vector or hybrid modes."),
     ] = None,
-    source: Annotated[str | None, typer.Option("--source", help="Optional source filter.")] = None,
+    rerank: Annotated[
+        bool,
+        typer.Option(
+            "--rerank/--no-rerank",
+            help="Apply second-stage reranking to initial retrieval results.",
+        ),
+    ] = False,
+    reranker_provider: Annotated[
+        str,
+        typer.Option(
+            "--reranker-provider",
+            help="Reranker provider. Currently supported: token-overlap.",
+        ),
+    ] = "token-overlap",
+    reranker_model: Annotated[
+        str | None,
+        typer.Option("--reranker-model", help="Optional reranker model name override."),
+    ] = None,
+    rerank_top_n: Annotated[
+        int,
+        typer.Option("--rerank-top-n", help="Number of top results to rerank."),
+    ] = 10,
+    persist_run: Annotated[
+        bool,
+        typer.Option(
+            "--persist-run/--no-persist-run",
+            help="Persist query run + retrieval results.",
+        ),
+    ] = True,
+    source: Annotated[
+        str | None,
+        typer.Option("--source", help="Optional source filter."),
+    ] = None,
 ) -> None:
     """Run retrieval with explicit mode selection."""
     normalized_mode = mode.lower().strip()
@@ -309,6 +357,39 @@ def retrieve(
                 )
             except ValueError as exc:
                 raise typer.BadParameter(str(exc)) from exc
+
+        report = _with_rank_trace(report)
+
+        if rerank:
+            try:
+                reranker = build_reranker(provider=reranker_provider, model_name=reranker_model)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+            rerank_service = RerankService(reranker=reranker)
+            report = rerank_service.apply(query=query, report=report, top_n=rerank_top_n)
+
+        if persist_run:
+            query_repo = QueryRunRepository(session=session)
+            query_run = query_repo.create_query_run(
+                query_text=query,
+                normalized_query=query.lower().strip(),
+                selected_strategy=report.mode,
+                routing_rationale=(
+                    f"mode={report.mode}, rerank={str(rerank).lower()}, top_k={top_k}"
+                ),
+                status="completed",
+                metadata={
+                    "mode": report.mode,
+                    "top_k": top_k,
+                    "source": source,
+                    "rerank_enabled": rerank,
+                    "rerank_top_n": rerank_top_n,
+                    "reranker_provider": reranker_provider if rerank else None,
+                    "reranker_model": reranker_model if rerank else None,
+                },
+            )
+            query_repo.replace_retrieval_results(query_run_id=query_run.id, hits=report.results)
+            report = report.model_copy(update={"query_run_id": query_run.id})
 
     typer.echo(report.model_dump_json(indent=2))
 

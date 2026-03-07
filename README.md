@@ -11,7 +11,7 @@ SecRAG Lab routes each query to the most appropriate retrieval strategy and make
 - graph-driven retrieval for relationship-heavy questions
 - agentic retrieval for multi-step investigations
 
-This repository currently implements the foundation cycle (Issues 001-006): repository bootstrap, schema, ingestion, chunking, vector retrieval, and hybrid retrieval.
+This repository currently implements the foundation cycle (Issues 001-007): repository bootstrap, schema, ingestion, chunking, vector retrieval, hybrid retrieval, and reranking.
 
 ## Tech stack
 
@@ -92,7 +92,14 @@ uv run secrag retrieve --mode keyword --query "audit logging guidance" --top-k 3
 uv run secrag retrieve --mode hybrid --provider hash --dimensions 3072 --query "privileged access review frequency" --top-k 3
 ```
 
-11. Compare vector vs hybrid recall on benchmark cases:
+11. Run retrieval with optional reranking (second-stage precision pass):
+
+```powershell
+uv run secrag retrieve --mode vector --provider hash --dimensions 3072 --query "privileged access review quarterly evidence collect" --top-k 8 --no-rerank
+uv run secrag retrieve --mode vector --provider hash --dimensions 3072 --query "privileged access review quarterly evidence collect" --top-k 8 --rerank --reranker-provider token-overlap --rerank-top-n 8
+```
+
+12. Compare vector vs hybrid recall on benchmark cases:
 
 ```powershell
 uv run secrag benchmark-retrieval --provider hash --dimensions 3072 --top-k 1
@@ -141,7 +148,7 @@ docs/
 - Issue 004: chunking + metadata
 - Issue 005+: retrieval, reranking, answer generation, router, graph and agentic pipelines
 
-## Acceptance checklist (Issues 001-006)
+## Acceptance checklist (Issues 001-007)
 
 - [x] uv-based lint/type/test commands are defined
 - [x] CI checks run on pull requests
@@ -154,3 +161,5 @@ docs/
 - [x] keyword retrieval works independently (BM25)
 - [x] hybrid retrieval supports vector + keyword fusion with mode selection
 - [x] benchmark command compares vector-only vs hybrid recall
+- [x] reranking is toggleable and applied as a second-stage retrieval step
+- [x] rerank movement (pre/post rank) is persisted in `retrieval_results`

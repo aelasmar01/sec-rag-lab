@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Protocol
 from uuid import UUID
@@ -39,6 +40,23 @@ class EvaluationRepoStub(Protocol):
         """Placeholder for future evaluation persistence."""
 
 
+def normalize_source_path(source: str, separator: str = "/") -> str:
+    collapsed = re.sub(r"[\\/]+", "/", source.strip())
+    if separator == "\\":
+        return collapsed.replace("/", "\\")
+    return collapsed
+
+
+def source_path_variants(source: str) -> set[str]:
+    normalized_posix = normalize_source_path(source, separator="/")
+    normalized_windows = normalize_source_path(source, separator="\\")
+    return {
+        source,
+        normalized_posix,
+        normalized_windows,
+    }
+
+
 class DocumentRepository:
     def __init__(self, session: Session):
         self._session = session
@@ -46,10 +64,11 @@ class DocumentRepository:
     def upsert_document(
         self, payload: NormalizedDocument, checksum: str, status: str = "ingested"
     ) -> Document:
-        existing = self.get_by_source(payload.source)
+        canonical_source = normalize_source_path(payload.source, separator="/")
+        existing = self.get_by_source(canonical_source)
         if existing is None:
             document = Document(
-                source=payload.source,
+                source=canonical_source,
                 title=payload.title,
                 doc_type=payload.doc_type,
                 raw_text=payload.raw_text,
@@ -62,6 +81,7 @@ class DocumentRepository:
             self._session.flush()
             return document
 
+        existing.source = canonical_source
         existing.title = payload.title
         existing.doc_type = payload.doc_type
         existing.raw_text = payload.raw_text
@@ -73,7 +93,13 @@ class DocumentRepository:
         return existing
 
     def get_by_source(self, source: str) -> Document | None:
-        return self._session.query(Document).filter(Document.source == source).one_or_none()
+        variants = source_path_variants(source)
+        return (
+            self._session.query(Document)
+            .filter(Document.source.in_(variants))
+            .order_by(Document.ingested_at.desc())
+            .first()
+        )
 
     def get_by_id(self, document_id: UUID) -> Document | None:
         return self._session.query(Document).filter(Document.id == document_id).one_or_none()

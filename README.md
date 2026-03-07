@@ -11,7 +11,7 @@ SecRAG Lab routes each query to the most appropriate retrieval strategy and make
 - graph-driven retrieval for relationship-heavy questions
 - agentic retrieval for multi-step investigations
 
-This repository currently implements the foundation cycle (Issues 001-005): repository bootstrap, schema, ingestion, chunking, and vector retrieval.
+This repository currently implements the foundation cycle (Issues 001-006): repository bootstrap, schema, ingestion, chunking, vector retrieval, and hybrid retrieval.
 
 ## Tech stack
 
@@ -85,6 +85,19 @@ uv run secrag embed-chunks --provider hash --dimensions 3072
 uv run secrag vector-retrieve --provider hash --dimensions 3072 --query "privileged access review frequency" --top-k 3
 ```
 
+10. Run retrieval by mode:
+
+```powershell
+uv run secrag retrieve --mode keyword --query "audit logging guidance" --top-k 3
+uv run secrag retrieve --mode hybrid --provider hash --dimensions 3072 --query "privileged access review frequency" --top-k 3
+```
+
+11. Compare vector vs hybrid recall on benchmark cases:
+
+```powershell
+uv run secrag benchmark-retrieval --provider hash --dimensions 3072 --top-k 1
+```
+
 ## Development commands
 
 - lint: `uv run ruff check .`
@@ -128,7 +141,7 @@ docs/
 - Issue 004: chunking + metadata
 - Issue 005+: retrieval, reranking, answer generation, router, graph and agentic pipelines
 
-## Acceptance checklist (Issues 001-005)
+## Acceptance checklist (Issues 001-006)
 
 - [x] uv-based lint/type/test commands are defined
 - [x] CI checks run on pull requests
@@ -138,3 +151,6 @@ docs/
 - [x] Streamlit scaffold added
 - [x] chunk embeddings persisted in pgvector table
 - [x] vector retrieval CLI returns scored evidence
+- [x] keyword retrieval works independently (BM25)
+- [x] hybrid retrieval supports vector + keyword fusion with mode selection
+- [x] benchmark command compares vector-only vs hybrid recall

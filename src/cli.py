@@ -11,9 +11,36 @@ from src.core.config import get_settings
 from src.core.logging import configure_logging
 from src.db.session import session_scope
 from src.ingestion.pipelines import ChunkingService, IngestionService
+from src.retrieval.hybrid import RetrievalBenchmarkRunner, RetrievalModeRunner
+from src.retrieval.interfaces import Embedder
+from src.retrieval.keyword import KeywordRetriever
 from src.retrieval.vector import VectorEmbeddingService, VectorRetriever, build_embedder
 
 app = typer.Typer(help="SecRAG Lab CLI")
+
+
+def _build_embedder_from_flags(
+    provider: str | None,
+    model: str | None,
+    dimensions: int | None,
+) -> Embedder:
+    settings = get_settings()
+    selected_provider = provider or settings.embedding_provider
+    selected_model = model or settings.openai_embed_model
+    selected_dimensions = dimensions or settings.embedding_dimensions
+
+    if selected_dimensions != settings.embedding_dimensions:
+        raise typer.BadParameter(
+            "Embedding dimension must match schema dimension "
+            f"({settings.embedding_dimensions})."
+        )
+
+    return build_embedder(
+        provider=selected_provider,
+        api_key=settings.openai_api_key,
+        model_name=selected_model,
+        dimensions=selected_dimensions,
+    )
 
 
 @app.command("status")
@@ -186,21 +213,10 @@ def embed_chunks(
     ] = None,
 ) -> None:
     """Generate and persist vector embeddings for chunk records."""
-    settings = get_settings()
-    selected_provider = provider or settings.embedding_provider
-    selected_model = model or settings.openai_embed_model
-    selected_dimensions = dimensions or settings.embedding_dimensions
-    if selected_dimensions != settings.embedding_dimensions:
-        raise typer.BadParameter(
-            "Embedding dimension must match schema dimension "
-            f"({settings.embedding_dimensions})."
-        )
-
-    embedder = build_embedder(
-        provider=selected_provider,
-        api_key=settings.openai_api_key,
-        model_name=selected_model,
-        dimensions=selected_dimensions,
+    embedder = _build_embedder_from_flags(
+        provider=provider,
+        model=model,
+        dimensions=dimensions,
     )
 
     with session_scope() as session:
@@ -231,26 +247,131 @@ def vector_retrieve(
     ] = None,
 ) -> None:
     """Run vector similarity search and return scored chunk matches."""
-    settings = get_settings()
-    selected_provider = provider or settings.embedding_provider
-    selected_model = model or settings.openai_embed_model
-    selected_dimensions = dimensions or settings.embedding_dimensions
-    if selected_dimensions != settings.embedding_dimensions:
-        raise typer.BadParameter(
-            "Embedding dimension must match schema dimension "
-            f"({settings.embedding_dimensions})."
-        )
-
-    embedder = build_embedder(
-        provider=selected_provider,
-        api_key=settings.openai_api_key,
-        model_name=selected_model,
-        dimensions=selected_dimensions,
+    embedder = _build_embedder_from_flags(
+        provider=provider,
+        model=model,
+        dimensions=dimensions,
     )
 
     with session_scope() as session:
         retriever = VectorRetriever(session=session, embedder=embedder)
         report = retriever.retrieve(query=query, top_k=top_k, source=source)
+
+    typer.echo(report.model_dump_json(indent=2))
+
+
+@app.command("retrieve")
+def retrieve(
+    query: Annotated[str, typer.Option("--query", help="Query text to search.")],
+    mode: Annotated[
+        str,
+        typer.Option("--mode", help="Retrieval mode: vector, keyword, or hybrid."),
+    ] = "hybrid",
+    top_k: Annotated[int, typer.Option("--top-k", help="Top results to return.")] = 5,
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Embedding provider for vector or hybrid modes."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", help="Embedding model for vector or hybrid modes."),
+    ] = None,
+    dimensions: Annotated[
+        int | None,
+        typer.Option("--dimensions", help="Embedding dimensions for vector or hybrid modes."),
+    ] = None,
+    source: Annotated[str | None, typer.Option("--source", help="Optional source filter.")] = None,
+) -> None:
+    """Run retrieval with explicit mode selection."""
+    normalized_mode = mode.lower().strip()
+
+    with session_scope() as session:
+        keyword_retriever = KeywordRetriever(session=session)
+        if normalized_mode == "keyword":
+            report = keyword_retriever.retrieve(query=query, top_k=top_k, source=source)
+        else:
+            embedder = _build_embedder_from_flags(
+                provider=provider,
+                model=model,
+                dimensions=dimensions,
+            )
+            vector_retriever = VectorRetriever(session=session, embedder=embedder)
+            mode_runner = RetrievalModeRunner(
+                vector_retriever=vector_retriever,
+                keyword_retriever=keyword_retriever,
+            )
+            try:
+                report = mode_runner.retrieve(
+                    mode=normalized_mode,
+                    query=query,
+                    top_k=top_k,
+                    source=source,
+                )
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+
+    typer.echo(report.model_dump_json(indent=2))
+
+
+@app.command("benchmark-retrieval")
+def benchmark_retrieval(
+    dataset: Annotated[
+        Path,
+        typer.Option(
+            "--dataset",
+            help="JSON dataset of retrieval benchmark cases.",
+        ),
+    ] = Path("data/benchmark/retrieval_compare_cases.json"),
+    top_k: Annotated[int, typer.Option("--top-k", help="Recall@k cutoff.")] = 1,
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Embedding provider for vector and hybrid runs."),
+    ] = "hash",
+    model: Annotated[
+        str | None,
+        typer.Option("--model", help="Embedding model for vector and hybrid runs."),
+    ] = None,
+    dimensions: Annotated[
+        int | None,
+        typer.Option("--dimensions", help="Embedding dimensions for vector and hybrid runs."),
+    ] = None,
+    source: Annotated[
+        str | None,
+        typer.Option("--source", help="Optional source filter across benchmark queries."),
+    ] = None,
+    auto_embed: Annotated[
+        bool,
+        typer.Option("--auto-embed/--no-auto-embed", help="Generate missing embeddings first."),
+    ] = True,
+) -> None:
+    """Compare vector-only vs hybrid retrieval over a benchmark dataset."""
+    if not dataset.exists():
+        raise typer.BadParameter(f"Dataset does not exist: {dataset}")
+
+    embedder = _build_embedder_from_flags(
+        provider=provider,
+        model=model,
+        dimensions=dimensions,
+    )
+
+    with session_scope() as session:
+        if auto_embed:
+            embed_service = VectorEmbeddingService(session=session, embedder=embedder)
+            embed_service.embed_chunks(
+                limit=5000,
+                batch_size=64,
+                source=source,
+                force=False,
+            )
+
+        vector_retriever = VectorRetriever(session=session, embedder=embedder)
+        keyword_retriever = KeywordRetriever(session=session)
+        runner = RetrievalBenchmarkRunner(
+            vector_retriever=vector_retriever,
+            keyword_retriever=keyword_retriever,
+        )
+        cases = runner.load_cases(dataset_path=dataset)
+        report = runner.run(cases=cases, top_k=top_k, source=source)
 
     typer.echo(report.model_dump_json(indent=2))
 

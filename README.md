@@ -11,7 +11,7 @@ SecRAG Lab routes each query to the most appropriate retrieval strategy and make
 - graph-driven retrieval for relationship-heavy questions
 - agentic retrieval for multi-step investigations
 
-This repository currently implements the foundation cycle (Issues 001-004): repository bootstrap, schema, ingestion, and chunking.
+This repository currently implements the foundation cycle (Issues 001-005): repository bootstrap, schema, ingestion, chunking, and vector retrieval.
 
 ## Tech stack
 
@@ -73,6 +73,18 @@ uv run secrag chunk-documents --strategy section-aware
 uv run secrag preview-chunks --source data/raw/nist_access_review.md --limit 5
 ```
 
+8. Generate chunk embeddings (local deterministic provider):
+
+```powershell
+uv run secrag embed-chunks --provider hash --dimensions 3072
+```
+
+9. Run vector search:
+
+```powershell
+uv run secrag vector-retrieve --provider hash --dimensions 3072 --query "privileged access review frequency" --top-k 3
+```
+
 ## Development commands
 
 - lint: `uv run ruff check .`
@@ -116,7 +128,7 @@ docs/
 - Issue 004: chunking + metadata
 - Issue 005+: retrieval, reranking, answer generation, router, graph and agentic pipelines
 
-## Acceptance checklist (Issues 001-004)
+## Acceptance checklist (Issues 001-005)
 
 - [x] uv-based lint/type/test commands are defined
 - [x] CI checks run on pull requests
@@ -124,3 +136,5 @@ docs/
 - [x] ingestion supports md/html/json/pdf with structured reporting
 - [x] fixed-token and section-aware chunking implemented
 - [x] Streamlit scaffold added
+- [x] chunk embeddings persisted in pgvector table
+- [x] vector retrieval CLI returns scored evidence

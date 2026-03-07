@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+from pgvector.sqlalchemy import Vector  # type: ignore[import-untyped]
 from sqlalchemy import (
     DateTime,
     Float,
@@ -88,6 +89,11 @@ class Chunk(TimestampMixin, Base):
     )
 
     document: Mapped[Document] = relationship(back_populates="chunks")
+    chunk_embedding: Mapped[ChunkEmbedding | None] = relationship(
+        back_populates="chunk",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
     embedding_metadata: Mapped[list[EmbeddingMetadata]] = relationship(
         back_populates="chunk",
         cascade="all, delete-orphan",
@@ -96,6 +102,29 @@ class Chunk(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("document_id", "chunk_index", name="uq_chunks_document_index"),
         Index("ix_chunks_document_id", "document_id"),
+    )
+
+
+class ChunkEmbedding(TimestampMixin, Base):
+    __tablename__ = "chunk_embeddings"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    chunk_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(3072), nullable=False)
+    metadata_json: Mapped[dict[str, object]] = mapped_column(
+        "metadata", JSON_TYPE, nullable=False, default=dict
+    )
+
+    chunk: Mapped[Chunk] = relationship(back_populates="chunk_embedding")
+
+    __table_args__ = (
+        Index("ix_chunk_embeddings_chunk_id", "chunk_id"),
+        Index("ix_chunk_embeddings_provider_model", "provider", "model_name"),
     )
 
 

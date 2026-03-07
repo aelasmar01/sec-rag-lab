@@ -14,6 +14,7 @@ def test_expected_tables_exist(db_engine: Engine) -> None:
         "documents",
         "chunks",
         "embedding_metadata",
+        "chunk_embeddings",
         "entities",
         "relationships",
         "query_runs",

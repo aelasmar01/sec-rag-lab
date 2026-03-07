@@ -2,6 +2,7 @@ from src.db.base import Base
 from src.db.models.tables import (
     AnswerEvaluation,
     Chunk,
+    ChunkEmbedding,
     Document,
     EmbeddingMetadata,
     Entity,
@@ -14,6 +15,7 @@ __all__ = [
     "AnswerEvaluation",
     "Base",
     "Chunk",
+    "ChunkEmbedding",
     "Document",
     "EmbeddingMetadata",
     "Entity",

@@ -5,10 +5,11 @@ from collections.abc import Iterable
 from typing import Protocol
 from uuid import UUID
 
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from src.core.models import ChunkRecord, NormalizedDocument
-from src.db.models import Chunk, Document
+from src.db.models import Chunk, ChunkEmbedding, Document, EmbeddingMetadata
 
 
 class DocumentRepoProtocol(Protocol):
@@ -143,6 +144,114 @@ class ChunkRepository:
             .limit(limit)
             .all()
         )
+
+    def get_by_id(self, chunk_id: UUID) -> Chunk | None:
+        return self._session.query(Chunk).filter(Chunk.id == chunk_id).one_or_none()
+
+    def list_chunks(
+        self,
+        limit: int,
+        source: str | None = None,
+        only_without_embeddings: bool = False,
+    ) -> list[Chunk]:
+        statement: Select[tuple[Chunk]] = select(Chunk).join(
+            Document, Chunk.document_id == Document.id
+        )
+
+        if source is not None:
+            statement = statement.filter(Document.source.in_(source_path_variants(source)))
+
+        if only_without_embeddings:
+            statement = statement.outerjoin(
+                ChunkEmbedding,
+                ChunkEmbedding.chunk_id == Chunk.id,
+            ).filter(ChunkEmbedding.id.is_(None))
+
+        statement = statement.order_by(Chunk.created_at.asc()).limit(limit)
+        return list(self._session.scalars(statement).all())
+
+
+class VectorEmbeddingRepository:
+    def __init__(self, session: Session):
+        self._session = session
+
+    def upsert_embedding(
+        self,
+        chunk_id: UUID,
+        vector: list[float],
+        provider: str,
+        model_name: str,
+        dimensions: int,
+        metadata: dict[str, object] | None = None,
+    ) -> ChunkEmbedding:
+        existing = (
+            self._session.query(ChunkEmbedding)
+            .filter(ChunkEmbedding.chunk_id == chunk_id)
+            .one_or_none()
+        )
+
+        payload_metadata = metadata or {}
+        if existing is None:
+            existing = ChunkEmbedding(
+                chunk_id=chunk_id,
+                embedding=vector,
+                provider=provider,
+                model_name=model_name,
+                dimensions=dimensions,
+                metadata_json=payload_metadata,
+            )
+            self._session.add(existing)
+            self._session.flush()
+        else:
+            existing.embedding = vector
+            existing.provider = provider
+            existing.model_name = model_name
+            existing.dimensions = dimensions
+            existing.metadata_json = payload_metadata
+            self._session.flush()
+
+        self._session.query(EmbeddingMetadata).filter(
+            EmbeddingMetadata.chunk_id == chunk_id
+        ).delete()
+        self._session.add(
+            EmbeddingMetadata(
+                chunk_id=chunk_id,
+                provider=provider,
+                model_name=model_name,
+                dimensions=dimensions,
+                vector_store_ref=str(existing.id),
+                metadata_json=payload_metadata,
+            )
+        )
+        self._session.flush()
+
+        return existing
+
+    def retrieve_similar(
+        self,
+        query_vector: list[float],
+        top_k: int,
+        source: str | None = None,
+    ) -> list[tuple[Chunk, Document, float]]:
+        distance = ChunkEmbedding.embedding.cosine_distance(query_vector)
+
+        statement = (
+            select(Chunk, Document, distance)
+            .join(ChunkEmbedding, ChunkEmbedding.chunk_id == Chunk.id)
+            .join(Document, Chunk.document_id == Document.id)
+        )
+
+        if source is not None:
+            statement = statement.filter(Document.source.in_(source_path_variants(source)))
+
+        statement = statement.order_by(distance.asc()).limit(top_k)
+
+        rows = list(self._session.execute(statement).all())
+        results: list[tuple[Chunk, Document, float]] = []
+        for chunk, document, raw_distance in rows:
+            similarity = max(0.0, 1.0 - float(raw_distance))
+            results.append((chunk, document, similarity))
+        return results
 
 
 class QueryRunRepository:

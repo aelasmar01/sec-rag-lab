@@ -90,6 +90,27 @@ class RetrievalHit(BaseModel):
     retriever: str
     content_preview: str
     metadata: dict[str, object]
+    pre_rerank_rank: int | None = None
+    post_rerank_rank: int | None = None
+
+
+class RerankMovement(BaseModel):
+    chunk_id: UUID
+    source: str
+    title: str
+    pre_rank: int
+    post_rank: int
+    rank_delta: int
+    rerank_score: float
+
+
+class RerankSummary(BaseModel):
+    applied: bool = False
+    provider: str | None = None
+    model_name: str | None = None
+    top_n: int = 0
+    moved_count: int = 0
+    movements: list[RerankMovement] = Field(default_factory=list)
 
 
 class RetrievalReport(BaseModel):
@@ -97,6 +118,8 @@ class RetrievalReport(BaseModel):
     mode: str
     top_k: int
     results: list[RetrievalHit] = Field(default_factory=list)
+    query_run_id: UUID | None = None
+    rerank: RerankSummary | None = None
 
 
 class RetrievalBenchmarkCase(BaseModel):

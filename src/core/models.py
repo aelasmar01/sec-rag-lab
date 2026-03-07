@@ -54,3 +54,27 @@ class ChunkPreview(BaseModel):
     end_offset: int
     token_count: int
     metadata: dict[str, object]
+
+
+class EmbeddingReport(BaseModel):
+    processed_chunks: int = 0
+    embedded_chunks: int = 0
+    skipped_chunks: int = 0
+    failed_chunks: int = 0
+    failures: list[IngestionFailure] = Field(default_factory=list)
+
+
+class VectorRetrievalHit(BaseModel):
+    chunk_id: UUID
+    document_id: UUID
+    source: str
+    title: str
+    score: float
+    content_preview: str
+    metadata: dict[str, object]
+
+
+class VectorRetrievalReport(BaseModel):
+    query: str
+    top_k: int
+    results: list[VectorRetrievalHit] = Field(default_factory=list)

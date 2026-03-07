@@ -11,6 +11,7 @@ from src.core.config import get_settings
 from src.core.logging import configure_logging
 from src.db.session import session_scope
 from src.ingestion.pipelines import ChunkingService, IngestionService
+from src.retrieval.vector import VectorEmbeddingService, VectorRetriever, build_embedder
 
 app = typer.Typer(help="SecRAG Lab CLI")
 
@@ -158,6 +159,100 @@ def preview_chunks(
 
     payload = [preview.model_dump() for preview in previews]
     typer.echo(json.dumps(payload, indent=2))
+
+
+@app.command("embed-chunks")
+def embed_chunks(
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Embedding provider: openai or hash."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", help="Embedding model name."),
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", help="Max chunks to embed.")] = 500,
+    batch_size: Annotated[int, typer.Option("--batch-size", help="Embedding batch size.")] = 32,
+    source: Annotated[
+        str | None, typer.Option("--source", help="Optional document source filter.")
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Re-embed chunks even if embedding rows already exist."),
+    ] = False,
+    dimensions: Annotated[
+        int | None,
+        typer.Option("--dimensions", help="Embedding vector dimensions."),
+    ] = None,
+) -> None:
+    """Generate and persist vector embeddings for chunk records."""
+    settings = get_settings()
+    selected_provider = provider or settings.embedding_provider
+    selected_model = model or settings.openai_embed_model
+    selected_dimensions = dimensions or settings.embedding_dimensions
+    if selected_dimensions != settings.embedding_dimensions:
+        raise typer.BadParameter(
+            "Embedding dimension must match schema dimension "
+            f"({settings.embedding_dimensions})."
+        )
+
+    embedder = build_embedder(
+        provider=selected_provider,
+        api_key=settings.openai_api_key,
+        model_name=selected_model,
+        dimensions=selected_dimensions,
+    )
+
+    with session_scope() as session:
+        service = VectorEmbeddingService(session=session, embedder=embedder)
+        report = service.embed_chunks(
+            limit=limit,
+            batch_size=batch_size,
+            source=source,
+            force=force,
+        )
+
+    typer.echo(report.model_dump_json(indent=2))
+
+
+@app.command("vector-retrieve")
+def vector_retrieve(
+    query: Annotated[str, typer.Option("--query", help="Query text to embed and search.")],
+    top_k: Annotated[int, typer.Option("--top-k", help="Top results to return.")] = 5,
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Embedding provider used for query embedding."),
+    ] = None,
+    model: Annotated[str | None, typer.Option("--model", help="Embedding model name.")] = None,
+    source: Annotated[str | None, typer.Option("--source", help="Optional source filter.")] = None,
+    dimensions: Annotated[
+        int | None,
+        typer.Option("--dimensions", help="Embedding dimensions for query vector."),
+    ] = None,
+) -> None:
+    """Run vector similarity search and return scored chunk matches."""
+    settings = get_settings()
+    selected_provider = provider or settings.embedding_provider
+    selected_model = model or settings.openai_embed_model
+    selected_dimensions = dimensions or settings.embedding_dimensions
+    if selected_dimensions != settings.embedding_dimensions:
+        raise typer.BadParameter(
+            "Embedding dimension must match schema dimension "
+            f"({settings.embedding_dimensions})."
+        )
+
+    embedder = build_embedder(
+        provider=selected_provider,
+        api_key=settings.openai_api_key,
+        model_name=selected_model,
+        dimensions=selected_dimensions,
+    )
+
+    with session_scope() as session:
+        retriever = VectorRetriever(session=session, embedder=embedder)
+        report = retriever.retrieve(query=query, top_k=top_k, source=source)
+
+    typer.echo(report.model_dump_json(indent=2))
 
 
 def run() -> None:

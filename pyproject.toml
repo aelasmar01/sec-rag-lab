@@ -95,3 +95,7 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["rank_bm25.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["pandas", "pandas.*"]
+ignore_missing_imports = true

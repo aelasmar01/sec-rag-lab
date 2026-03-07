@@ -11,14 +11,14 @@ SecRAG Lab routes each query to the most appropriate retrieval strategy and make
 - graph-driven retrieval for relationship-heavy questions
 - agentic retrieval for multi-step investigations
 
-This repository currently implements the foundation cycle (Issues 001-007): repository bootstrap, schema, ingestion, chunking, vector retrieval, hybrid retrieval, and reranking.
+This repository currently implements the foundation cycle (Issues 001-008): repository bootstrap, schema, ingestion, chunking, vector retrieval, hybrid retrieval, reranking, and the first end-to-end Advanced RAG baseline.
 
 ## Tech stack
 
 - Python 3.11
 - uv
 - FastAPI
-- Streamlit (MVP scaffold)
+- Streamlit (baseline query flow)
 - SQLAlchemy + Alembic
 - Postgres + pgvector
 - pytest, ruff, mypy, pre-commit
@@ -105,6 +105,32 @@ uv run secrag retrieve --mode vector --provider hash --dimensions 3072 --query "
 uv run secrag benchmark-retrieval --provider hash --dimensions 3072 --top-k 1
 ```
 
+13. Run end-to-end baseline answer generation (retrieve -> rerank -> generate -> persist):
+
+```powershell
+uv run secrag answer-query --provider hash --dimensions 3072 --mode hybrid --query "What does NIST recommend for privileged access review frequency?" --top-k 4 --rerank --rerank-top-n 4 --answer-provider template
+```
+
+14. Run API and query endpoint:
+
+```powershell
+uv run uvicorn apps.api.main:app --reload
+```
+
+Then POST to `/query`:
+
+```powershell
+curl -X POST http://127.0.0.1:8000/query ^
+  -H "Content-Type: application/json" ^
+  -d "{\"query\":\"What does NIST recommend for privileged access review frequency?\",\"mode\":\"hybrid\",\"top_k\":4,\"rerank\":true,\"embedding_provider\":\"hash\",\"embedding_dimensions\":3072,\"answer_generator_provider\":\"template\"}"
+```
+
+15. Launch Streamlit baseline UI:
+
+```powershell
+uv run streamlit run apps/ui/streamlit_app.py
+```
+
 ## Development commands
 
 - lint: `uv run ruff check .`
@@ -148,7 +174,7 @@ docs/
 - Issue 004: chunking + metadata
 - Issue 005+: retrieval, reranking, answer generation, router, graph and agentic pipelines
 
-## Acceptance checklist (Issues 001-007)
+## Acceptance checklist (Issues 001-008)
 
 - [x] uv-based lint/type/test commands are defined
 - [x] CI checks run on pull requests
@@ -163,3 +189,6 @@ docs/
 - [x] benchmark command compares vector-only vs hybrid recall
 - [x] reranking is toggleable and applied as a second-stage retrieval step
 - [x] rerank movement (pre/post rank) is persisted in `retrieval_results`
+- [x] Advanced RAG baseline pipeline runs end-to-end (retrieve, rerank, generate, store run)
+- [x] FastAPI `/query` endpoint returns cited answers with retrieval evidence
+- [x] Streamlit baseline query flow renders answer, citations, and retrieval trace

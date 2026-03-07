@@ -13,6 +13,7 @@ from src.core.models import RetrievalHit, RetrievalReport
 from src.db.repos import QueryRunRepository
 from src.db.session import session_scope
 from src.ingestion.pipelines import ChunkingService, IngestionService
+from src.rag.advanced import build_advanced_rag_pipeline
 from src.retrieval.hybrid import RetrievalBenchmarkRunner, RetrievalModeRunner
 from src.retrieval.interfaces import Embedder
 from src.retrieval.keyword import KeywordRetriever
@@ -453,6 +454,80 @@ def benchmark_retrieval(
         )
         cases = runner.load_cases(dataset_path=dataset)
         report = runner.run(cases=cases, top_k=top_k, source=source)
+
+    typer.echo(report.model_dump_json(indent=2))
+
+
+@app.command("answer-query")
+def answer_query(
+    query: Annotated[str, typer.Option("--query", help="Question to answer.")],
+    mode: Annotated[
+        str,
+        typer.Option("--mode", help="Retrieval mode: vector, keyword, or hybrid."),
+    ] = "hybrid",
+    top_k: Annotated[int, typer.Option("--top-k", help="Top chunks to use.")] = 5,
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Embedding provider for retrieval."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", help="Embedding model for retrieval."),
+    ] = None,
+    dimensions: Annotated[
+        int | None,
+        typer.Option("--dimensions", help="Embedding dimensions for retrieval."),
+    ] = None,
+    source: Annotated[str | None, typer.Option("--source", help="Optional source filter.")] = None,
+    rerank: Annotated[
+        bool,
+        typer.Option("--rerank/--no-rerank", help="Enable second-stage reranking."),
+    ] = True,
+    rerank_top_n: Annotated[
+        int,
+        typer.Option("--rerank-top-n", help="Number of top results to rerank."),
+    ] = 10,
+    answer_provider: Annotated[
+        str,
+        typer.Option("--answer-provider", help="Answer generator provider: template or openai."),
+    ] = "template",
+    answer_model: Annotated[
+        str | None,
+        typer.Option("--answer-model", help="Answer generation model name."),
+    ] = None,
+) -> None:
+    """Run the Issue 008 baseline pipeline (retrieve, rerank, generate, persist)."""
+    settings = get_settings()
+    if answer_model:
+        selected_answer_model = answer_model
+    elif answer_provider.lower().strip() == "template":
+        selected_answer_model = "extractive-template-v1"
+    else:
+        selected_answer_model = settings.openai_chat_model
+
+    embedder = _build_embedder_from_flags(
+        provider=provider,
+        model=model,
+        dimensions=dimensions,
+    )
+
+    with session_scope() as session:
+        pipeline = build_advanced_rag_pipeline(
+            session=session,
+            embedder=embedder,
+            answer_generator_provider=answer_provider,
+            answer_model_name=selected_answer_model,
+            openai_api_key=settings.openai_api_key,
+        )
+        report = pipeline.run(
+            query=query,
+            mode=mode,
+            top_k=top_k,
+            source=source,
+            rerank=rerank,
+            rerank_top_n=rerank_top_n,
+            persist_run=True,
+        )
 
     typer.echo(report.model_dump_json(indent=2))
 
